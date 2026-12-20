@@ -19,6 +19,56 @@ namespace nane {
 inline namespace ui_v1 {
 namespace {
 
+namespace desktop {
+constexpr ImVec4 canvas{.016f,.016f,.016f,1};
+constexpr ImVec4 panel{.037f,.037f,.037f,1};
+constexpr ImVec4 strip{.026f,.026f,.026f,1};
+constexpr ImVec4 bar{.044f,.044f,.044f,1};
+constexpr ImVec4 accent{.055f,.114f,.164f,1};
+constexpr ImVec4 blue{.34f,.62f,.82f,1};
+constexpr ImVec4 muted{.415f,.44f,.47f,1};
+constexpr ImVec4 edge{.012f,.012f,.012f,1};
+
+void apply_desktop_style() {
+    auto& s = ImGui::GetStyle();
+    s.WindowPadding = {9,6};
+    s.FramePadding = {6,3};
+    s.CellPadding = {6,3};
+    s.ItemSpacing = {6,4};
+    s.WindowRounding = s.TabRounding = s.FrameRounding = s.PopupRounding = s.ChildRounding = 0;
+    s.GrabRounding = s.ScrollbarRounding = 1;
+    s.FrameBorderSize = s.PopupBorderSize = 1;
+    s.TabBorderSize = s.WindowBorderSize = 0;
+    s.ScrollbarSize = 12;
+    s.DockingSeparatorSize = 2;
+    auto* c = s.Colors;
+    c[ImGuiCol_Text] = {.75f,.77f,.8f,1};
+    c[ImGuiCol_TextDisabled] = muted;
+    c[ImGuiCol_WindowBg] = c[ImGuiCol_ChildBg] = panel;
+    c[ImGuiCol_PopupBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_MenuBarBg] = bar;
+    c[ImGuiCol_Border] = c[ImGuiCol_Separator] = c[ImGuiCol_DockingEmptyBg] = edge;
+    c[ImGuiCol_BorderShadow] = {0,0,0,0};
+    c[ImGuiCol_TitleBg] = c[ImGuiCol_TableHeaderBg] = c[ImGuiCol_ScrollbarBg] = strip;
+    c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] = strip;
+    c[ImGuiCol_TabSelected] = c[ImGuiCol_TabDimmedSelected] = {.062f,.062f,.062f,1};
+    c[ImGuiCol_TabDimmedSelectedOverline] = accent;
+    c[ImGuiCol_DockingPreview] = {.09f,.22f,.32f,.67f};
+    c[ImGuiCol_FrameBg] = c[ImGuiCol_TableRowBg] = canvas;
+    c[ImGuiCol_FrameBgHovered] = {.06f,.068f,.075f,1};
+    c[ImGuiCol_FrameBgActive] = {.04f,.054f,.062f,1};
+    c[ImGuiCol_Button] = {.069f,.069f,.069f,1};
+    c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = c[ImGuiCol_TabHovered] =
+        {.092f,.117f,.135f,1};
+    c[ImGuiCol_Header] = c[ImGuiCol_ButtonActive] = c[ImGuiCol_SliderGrab] = accent;
+    c[ImGuiCol_TextSelectedBg] = c[ImGuiCol_HeaderActive] = {.08f,.17f,.24f,1};
+    c[ImGuiCol_CheckMark] = c[ImGuiCol_NavCursor] = c[ImGuiCol_TabSelectedOverline] =
+        c[ImGuiCol_SliderGrabActive] = c[ImGuiCol_SeparatorHovered] = blue;
+    c[ImGuiCol_ScrollbarGrab] = {.12f,.12f,.12f,1};
+    c[ImGuiCol_ScrollbarGrabActive] = c[ImGuiCol_ScrollbarGrabHovered] = {.19f,.19f,.19f,1};
+}
+
+} // namespace desktop
+
 [[nodiscard]] ImVec4 rgba(
     const int red,
     const int green,
@@ -204,6 +254,7 @@ find_editor_font() {
 } // namespace
 
 void EditorUiKit::initialize(const float font_size) {
+    desktop_ = false;
     ImGuiIO& io = ImGui::GetIO();
     ImFontConfig font_config{};
     font_config.SizePixels = font_size;
@@ -341,9 +392,121 @@ void EditorUiKit::shutdown() noexcept {
     body_font_ = nullptr;
 }
 
+namespace {
+float property_column(float width, float text) {
+    return std::max(text + 9.F, std::clamp(width * .29F, 114.F, 162.F));
+}
+
+template<class T>
+bool draw_parameter(const char* label, T& value, T lo, T hi, const char* fmt, ImGuiDataType type) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float text = ImGui::CalcTextSize(label).x;
+    const float column = property_column(width, text);
+    constexpr auto flags = ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat;
+    if (width < column + 105.F) {
+        ImGui::SetNextItemWidth(std::max(36.F, width - text - 8.F));
+        return ImGui::SliderScalar(label, type, &value, &lo, &hi, fmt, flags);
+    }
+    ImGui::PushID(label);
+    EditorUiKit::property_label(label);
+    ImGui::SetNextItemWidth(68.F);
+    const float range = float(hi) - float(lo);
+    ImGui::BeginDisabled(range <= 0.F);
+    const bool typed = ImGui::DragScalar("##number", type, &value, range / 500.F, &lo, &hi, fmt, flags);
+    ImGui::SameLine(0, 5);
+    ImGui::SetNextItemWidth(-1.F);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.F);
+    ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 6.F);
+    for (const auto color : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive,
+                             ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive})
+        ImGui::PushStyleColor(color, ImVec4{0,0,0,0});
+    // Keep native hit testing and keyboard control over the full row height.
+    const bool moved = ImGui::SliderScalar("##track", type, &value, &lo, &hi, "", flags | ImGuiSliderFlags_NoInput);
+    ImGui::PopStyleColor(5);
+    ImGui::PopStyleVar(2);
+    const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    if (ImGui::IsItemVisible() && b.x - a.x > 12.F) {
+        auto& draw = *ImGui::GetWindowDrawList();
+        const float y = std::floor((a.y + b.y) * .5F);
+        const float t = range > 0.F ? std::clamp((float(value) - float(lo)) / range, 0.F, 1.F) : 0.F;
+        const float handle = std::floor(a.x + 5.F + (b.x - a.x - 10.F) * t);
+        const auto outline = ImGui::GetColorU32(ImVec4{.006F,.006F,.006F,1.F});
+        draw.AddRectFilled({a.x,y-2}, {b.x,y+2}, outline);
+        draw.AddRectFilled({a.x+1,y-1}, {handle,y+1}, ImGui::GetColorU32(ImVec4{.065F,.147F,.215F,1.F}));
+        draw.AddRectFilled({handle-3,y-8}, {handle+3,y+8}, outline);
+        draw.AddRectFilled({handle-2,y-7}, {handle+2,y+7}, ImGui::GetColorU32(
+            ImGui::IsItemActive() || ImGui::IsItemHovered() || ImGui::IsItemFocused()
+            ? ImGui::GetStyleColorVec4(ImGuiCol_SliderGrabActive) : ImVec4{.3F,.3F,.3F,1.F}));
+    }
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    return typed || moved;
+}
+} // namespace
+
+void EditorUiKit::property_label(const char* label) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float text = ImGui::CalcTextSize(label).x;
+    const float column = property_column(width, text);
+    if (width < column + 80.F) {
+        ImGui::TextUnformatted(label);
+        ImGui::SetNextItemWidth(-1.F);
+        return;
+    }
+    const float x = ImGui::GetCursorPosX() + column;
+    ImGui::SetCursorPosX(x - text - 9.F);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(x);
+    ImGui::SetNextItemWidth(-1.F);
+}
+
+bool EditorUiKit::parameter(const char* label, float& value, float lo, float hi, const char* format) {
+    return draw_parameter(label, value, lo, hi, format, ImGuiDataType_Float);
+}
+
+bool EditorUiKit::parameter(const char* label, int& value, int lo, int hi) {
+    return draw_parameter(label, value, lo, hi, "%d", ImGuiDataType_S32);
+}
+
+void EditorUiKit::orientation_marker(ImVec2 pivot, const std::array<ImVec2, 3>& axes) const {
+    auto& d = *ImGui::GetWindowDrawList();
+    const auto axis = [&](std::size_t k, const char* label, ImU32 col) {
+        const ImVec2 v = axes[k];
+        const auto along = [&](float t) { return ImVec2{pivot.x+t*v.x, pivot.y+t*v.y}; };
+        d.AddLine(pivot, along(-18.F), IM_COL32(135,135,135,120), 1.F);
+        d.AddLine(pivot, along(27.F), IM_COL32(4,4,4,190), 3.F);
+        d.AddLine(pivot, along(27.F), col, 1.4F);
+        const auto a = along(25.F);
+        d.AddTriangleFilled(along(32.F), {a.x-3*v.y,a.y+3*v.x}, {a.x+3*v.y,a.y-3*v.x}, col);
+        const auto text = along(41.F);
+        if (v.x*v.x + v.y*v.y > .06F) {
+            d.AddText({text.x-3,text.y-7}, IM_COL32(3,3,3,255), label);
+            d.AddText({text.x-4,text.y-8}, col, label);
+        }
+    };
+    axis(0, "X", IM_COL32(242,62,47,255));
+    axis(1, "Y", IM_COL32(110,203,43,255));
+    axis(2, "Z", IM_COL32(53,144,248,255));
+    d.AddRectFilled({pivot.x-2,pivot.y-2},{pivot.x+2,pivot.y+2},IM_COL32_WHITE);
+}
+
+void EditorUiKit::use_desktop_style() {
+    desktop_ = true;
+    desktop::apply_desktop_style();
+    set_compact(true);
+}
+
 void EditorUiKit::set_compact(const bool compact) {
     compact_ = compact;
     ImGuiStyle& style = ImGui::GetStyle();
+    if (desktop_ && compact) {
+        style.WindowPadding = {8, 5};
+        style.FramePadding = {6, 3};
+        style.ItemSpacing = {5, 3};
+        style.CellPadding = {4, 2};
+        return;
+    }
     style.WindowPadding = compact ? ImVec2(8, 6) : ImVec2(12, 10);
     style.FramePadding = compact ? ImVec2(6, 4) : ImVec2(8, 6);
     style.ItemSpacing = compact ? ImVec2(5, 3) : ImVec2(7, 5);
@@ -368,6 +531,11 @@ void EditorUiKit::panel_header(
     const EditorIcon icon,
     const char* const title,
     const char* const description) const {
+    if (desktop_) {
+        section_header(icon, title);
+        if (description && *description && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", description);
+        return;
+    }
     const float height =
         description != nullptr && description[0] != '\0'
         ? 43.0F
@@ -414,6 +582,17 @@ void EditorUiKit::panel_header(
 void EditorUiKit::section_header(
     const EditorIcon icon,
     const char* const label) const {
+    if (desktop_) {
+        auto& draw = *ImGui::GetWindowDrawList();
+        const auto a = ImGui::GetCursorScreenPos();
+        const float height = ImGui::GetFrameHeight();
+        ImGui::Dummy({std::max(1.F, ImGui::GetContentRegionAvail().x), height});
+        const auto b = ImGui::GetItemRectMax();
+        draw.AddRectFilled(a, b, packed(desktop::strip));
+        draw_icon(draw, icon, add(a, 5, (height-14)*.5F), 14.F, packed(desktop::muted), 1.35F);
+        draw.AddText(add(a, 25, (height-ImGui::GetFontSize())*.5F), ImGui::GetColorU32(ImGuiCol_Text), label);
+        return;
+    }
     const float height = 27.0F;
     const ImVec2 minimum = ImGui::GetCursorScreenPos();
     const float width = ImGui::GetContentRegionAvail().x;
@@ -514,6 +693,16 @@ bool EditorUiKit::action_button(
     } else if (hovered || held) {
         background = held ? surface_active() : surface_hovered();
     }
+    if (desktop_) {
+        const bool quiet = button_style == EditorButtonStyle::quiet;
+        background = quiet ? ImVec4{} : ImGui::GetStyleColorVec4(ImGuiCol_Button);
+        border = quiet ? ImVec4{} : desktop::edge;
+        foreground = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        if (button_style == EditorButtonStyle::primary || active) background = desktop::accent;
+        if (button_style == EditorButtonStyle::danger) foreground = danger();
+        if (active) foreground = desktop::blue;
+        if (hovered) background = ImGui::GetStyleColorVec4(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered);
+    }
     if (focused && ImGui::GetIO().NavVisible) border = sky();
     const float alpha = enabled ? 1.0F : 0.42F;
 
@@ -522,13 +711,13 @@ bool EditorUiKit::action_button(
         minimum,
         maximum,
         packed(background, alpha),
-        5.0F);
+        desktop_ ? 0.F : 5.F);
     if (border.w > 0.0F) {
         draw_list.AddRect(
             minimum,
             maximum,
             packed(border, alpha),
-            5.0F,
+            desktop_ ? 0.F : 5.F,
             0,
             1.0F);
     }
@@ -595,8 +784,8 @@ void EditorUiKit::badge(
     draw_list.AddRectFilled(
         minimum,
         add(minimum, size.x, size.y),
-        packed(mix(surface_deep(), accent, 0.10F)),
-        4.0F);
+        packed(mix((desktop_ ? desktop::canvas : surface_deep()), accent, 0.10F)),
+        desktop_ ? 0.F : 4.F);
     draw_list.AddText(
         add(minimum, 7.5F, 2.0F),
         packed(accent),
@@ -625,7 +814,7 @@ void EditorUiKit::empty_state(
     draw_list.AddCircleFilled(
         ImVec2(center_x, minimum.y + 23.0F),
         18.0F,
-        packed(surface_panel()));
+        packed((desktop_ ? desktop::panel : surface_panel())));
     draw_icon(
         draw_list,
         icon,
@@ -672,16 +861,16 @@ EditorTreeRowResult EditorUiKit::hierarchy_row(
     ImDrawList& draw_list = *ImGui::GetWindowDrawList();
     if (selected || hovered) {
         const ImVec4 background = selected
-            ? surface_active()
-            : with_alpha(surface_panel(), 0.72F);
+            ? (desktop_ ? desktop::accent : surface_active())
+            : with_alpha((desktop_ ? desktop::panel : surface_panel()), 0.72F);
         draw_list.AddRectFilled(
-            minimum, maximum, packed(background), 4.0F);
+            minimum, maximum, packed(background), desktop_ ? 0.F : 4.F);
     }
     if (selected) {
         draw_list.AddRectFilled(
             minimum,
             ImVec2(minimum.x + 2.0F, maximum.y),
-            packed(mint()),
+            packed((desktop_ ? desktop::blue : mint())),
             2.0F);
     }
     if (focused && ImGui::GetIO().NavVisible) {
@@ -689,7 +878,7 @@ EditorTreeRowResult EditorUiKit::hierarchy_row(
             minimum,
             maximum,
             packed(sky(), 0.78F),
-            4.0F);
+            desktop_ ? 0.F : 4.F);
     }
 
     const std::uint32_t bounded_depth =
@@ -702,7 +891,7 @@ EditorTreeRowResult EditorUiKit::hierarchy_row(
         draw_list.AddLine(
             ImVec2(guide_x, minimum.y),
             ImVec2(guide_x, maximum.y),
-            packed(divider(), 0.44F));
+            packed((desktop_ ? desktop::edge : divider()), 0.44F));
     }
 
     const float content_x = minimum.x + 5.0F +
@@ -732,7 +921,7 @@ EditorTreeRowResult EditorUiKit::hierarchy_row(
     }
 
     const ImVec4 icon_color =
-        selected ? mint() : icon == EditorIcon::folder
+        selected ? (desktop_ ? desktop::blue : mint()) : icon == EditorIcon::folder
         ? mist()
         : icon == EditorIcon::light
         ? tangerine()
@@ -760,12 +949,12 @@ EditorTreeRowResult EditorUiKit::hierarchy_row(
     draw_list.AddText(
         label_minimum,
         packed(
-            selected ? mint() : paper(),
+            selected && !desktop_ ? mint() : paper(),
             visible ? 1.0F : 0.48F),
         label);
     draw_list.PopClipRect();
     const ImVec2 eye(maximum.x - 17.0F, minimum.y + (row_height - 14.0F) * 0.5F);
-    draw_icon(draw_list, EditorIcon::eye, eye, 14.0F, packed(selected ? mint() : muted()), 1.25F);
+    draw_icon(draw_list, EditorIcon::eye, eye, 14.0F, packed(selected ? (desktop_ ? desktop::blue : mint()) : muted()), 1.25F);
     if (!visible) draw_list.AddLine(eye, add(eye, 14, 14), packed(muted()), 1.5F);
 
     EditorTreeRowResult result{};
@@ -810,12 +999,12 @@ EditorAssetRowResult EditorUiKit::asset_row(
 
     ImDrawList& draw_list = *ImGui::GetWindowDrawList();
     if (tile_width > 0) {
-        const ImVec4 fill = selected ? surface_active() : hovered ? surface_hovered() : surface_panel();
-        draw_list.AddRectFilled(minimum, maximum, packed(fill), 5.0F);
-        draw_list.AddRect(minimum, maximum, packed(selected || focused ? mint() : divider()), 5.0F);
+        const ImVec4 fill = selected ? (desktop_ ? desktop::accent : surface_active()) : hovered ? (desktop_ ? ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered) : surface_hovered()) : (desktop_ ? desktop::panel : surface_panel());
+        draw_list.AddRectFilled(minimum, maximum, packed(fill), desktop_ ? 0.F : 5.F);
+        draw_list.AddRect(minimum, maximum, packed(selected || focused ? (desktop_ ? desktop::blue : mint()) : (desktop_ ? desktop::edge : divider())), desktop_ ? 0.F : 5.F);
         const float size = compact_ ? 23.0F : 30.0F;
         const float center = minimum.x + width * 0.5F;
-        const ImVec4 accent = selected || icon == EditorIcon::folder ? mint() :
+        const ImVec4 accent = selected || icon == EditorIcon::folder ? (desktop_ ? desktop::blue : mint()) :
             icon == EditorIcon::material ? lavender() : sky();
         draw_list.PushClipRect(add(minimum, 4, 0), add(maximum, -4, 0), true);
         if (preview != ImTextureID{}) {
@@ -827,7 +1016,7 @@ EditorAssetRowResult EditorUiKit::asset_row(
         }
         const ImVec2 text = ImGui::CalcTextSize(label);
         draw_list.AddText(ImVec2(std::max(minimum.x + 5, center - text.x * 0.5F),
-            maximum.y - text.y - 7), packed(selected ? mint() : paper()), label);
+            maximum.y - text.y - 7), packed(selected && !desktop_ ? mint() : paper()), label);
         draw_list.PopClipRect();
         if (hovered) ImGui::SetTooltip("%s (%s)", label, type_label);
         return {activated || double_clicked, double_clicked};
@@ -838,15 +1027,15 @@ EditorAssetRowResult EditorUiKit::asset_row(
             maximum,
             packed(
                 selected
-                    ? surface_active()
-                    : with_alpha(surface_panel(), 0.68F)),
-            4.0F);
+                    ? (desktop_ ? desktop::accent : surface_active())
+                    : with_alpha((desktop_ ? desktop::panel : surface_panel()), 0.68F)),
+            desktop_ ? 0.F : 4.F);
     }
     if (selected) {
         draw_list.AddRectFilled(
             minimum,
             ImVec2(minimum.x + 2.0F, maximum.y),
-            packed(mint()),
+            packed((desktop_ ? desktop::blue : mint())),
             2.0F);
     }
     if (focused && ImGui::GetIO().NavVisible) {
@@ -854,15 +1043,15 @@ EditorAssetRowResult EditorUiKit::asset_row(
             minimum,
             maximum,
             packed(sky(), 0.78F),
-            4.0F);
+            desktop_ ? 0.F : 4.F);
     }
     const ImVec4 icon_color =
-        selected ? mint() : icon == EditorIcon::folder
+        selected ? (desktop_ ? desktop::blue : mint()) : icon == EditorIcon::folder
         ? mist()
         : icon == EditorIcon::material
         ? lavender()
         : icon == EditorIcon::model
-        ? mint()
+        ? (desktop_ ? desktop::blue : mint())
         : sky();
     draw_icon(
         draw_list,
@@ -883,7 +1072,7 @@ EditorAssetRowResult EditorUiKit::asset_row(
         true);
     draw_list.AddText(
         label_minimum,
-        packed(selected ? mint() : paper()),
+        packed(selected && !desktop_ ? mint() : paper()),
         label);
     draw_list.PopClipRect();
     draw_list.AddText(
@@ -928,7 +1117,11 @@ void EditorUiKit::property_row(
     ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetFrameHeight() + 4.0F);
     static_cast<void>(ImGui::TableSetColumnIndex(0));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(mist(), "%s", label);
+    if (desktop_) {
+        const float gap = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(label).x - 3.F;
+        if (gap > 0) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gap);
+        ImGui::TextUnformatted(label);
+    } else ImGui::TextColored(mist(), "%s", label);
     static_cast<void>(ImGui::TableSetColumnIndex(1));
     ImGui::SetNextItemWidth(-1.0F);
 }
@@ -1021,6 +1214,11 @@ void EditorUiKit::metric_card(
     const char* const value,
     const EditorTone tone) const {
     const float width = ImGui::GetContentRegionAvail().x;
+    if (desktop_) {
+        ImGui::TextDisabled("%s", label);
+        ImGui::TextColored(color(tone), "%s", value);
+        return;
+    }
     constexpr float height = 57.0F;
     ImGui::PushID(id);
     ImGui::Dummy(ImVec2(width, height));
@@ -1064,6 +1262,14 @@ void EditorUiKit::viewport_badge(
     const char* const text,
     const EditorTone tone) const {
     const ImVec2 text_size = ImGui::CalcTextSize(text);
+    if (desktop_) {
+        auto& d = *ImGui::GetWindowDrawList();
+        const ImVec2 end{position.x + text_size.x + 14.F, position.y + text_size.y + 6.F};
+        d.AddRectFilled(position, end, packed(with_alpha(desktop::canvas, .90F)));
+        d.AddRectFilled(position, {position.x+2.F, end.y}, packed(tone == EditorTone::neutral ? desktop::muted : color(tone)));
+        d.AddText({position.x+7.F, position.y+3.F}, ImGui::GetColorU32(ImGuiCol_Text), text);
+        return;
+    }
     const ImVec2 maximum(
         position.x + text_size.x + 29.0F,
         position.y + std::max(24.0F, text_size.y + 6.0F));

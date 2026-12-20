@@ -33,6 +33,12 @@ ui.shutdown(); // Before destroying the ImGui context.
 
 The host owns the font atlas, texture handles and widget state. Use stable IDs for items that may be reordered. Thumbnails accept a host texture and UV rectangle, so an entire grid can share one atlas.
 
+## Desktop style
+
+Call `ui.use_desktop_style()` after `initialize()` to opt into compact neutral panels, square controls and blue selection highlights. `set_compact(false)` changes spacing while retaining this palette. The default theme is available to applications that omit the call.
+
+Use `EditorUiKit::property_label()` before a hidden-label input, and `EditorUiKit::parameter()` for a number field paired with a slider. The slider uses native ImGui input for the full height of the row. Pass the projected X, Y and Z unit axes in screen coordinates to `orientation_marker()` to draw a non-interactive view indicator. `NANE_UI_KIT_DESKTOP` identifies packages with these controls.
+
 ## Updates
 
 For local development keep the checkout next to the consuming repositories. Rebuild each consumer after changing the kit. To distribute a version, tag it and update the pinned archive and checksum in consumers. Packaged binaries include the compiled code and do not download UI updates at runtime.

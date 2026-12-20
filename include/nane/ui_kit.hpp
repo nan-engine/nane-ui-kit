@@ -2,7 +2,10 @@
 
 #include <imgui.h>
 
+#include <array>
 #include <cstdint>
+
+#define NANE_UI_KIT_DESKTOP 1
 
 namespace nane {
 inline namespace ui_v1 {
@@ -69,6 +72,14 @@ struct EditorAssetRowResult {
 class EditorUiKit final {
 public:
     void initialize(float font_size = 15.0F);
+    // Opt in per ImGui context after initialize(). The default palette remains
+    // unchanged for applications using the original kit.
+    void use_desktop_style();
+    void orientation_marker(ImVec2 pivot, const std::array<ImVec2, 3>& axes) const;
+    static void property_label(const char* label);
+    // Numeric entry and slider share a stable ID scope for undo grouping.
+    static bool parameter(const char* label, float& value, float lo, float hi, const char* format = "%.2f");
+    static bool parameter(const char* label, int& value, int lo, int hi);
     void set_compact(bool compact);
     [[nodiscard]] bool compact() const noexcept { return compact_; }
     void shutdown() noexcept;
@@ -170,6 +181,7 @@ private:
         float thickness = 1.7F);
 
     bool compact_ = false;
+    bool desktop_ = false;
     ImFont* body_font_ = nullptr; // Observer, owned by the host ImGui font atlas.
 };
 
